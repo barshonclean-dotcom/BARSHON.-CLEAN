@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Emission Calculator (Mt/year)</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1b1f24;--muted:#5b6570;--line:#dde1e6;--accent:#0b6e4f;--accent2:#e8f4ef;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171a;--card:#1d2226;--text:#e8ebee;--muted:#9aa5b0;--line:#2f373d;--accent:#4cc79b;--accent2:#1f3a30;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14171a;--card:#1d2226;--text:#e8ebee;--muted:#9aa5b0;--line:#2f373d;--accent:#4cc79b;--accent2:#1f3a30;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+main{max-width:760px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.4rem;margin:0 0 4px}
+p.sub{color:var(--muted);margin:0 0 18px;font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+label{display:block;font-size:.82rem;color:var(--muted);margin-bottom:4px}
+input{width:100%;padding:10px;font-size:1rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+input:focus{outline:2px solid var(--accent);border-color:transparent}
+.hint{font-size:.74rem;color:var(--muted);margin-top:3px}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.big{background:var(--accent2);border-radius:10px;padding:14px}
+.big .v{font-size:1.5rem;font-weight:700;color:var(--accent);word-break:break-all}
+.big .l{font-size:.8rem;color:var(--muted)}
+.formula{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;overflow-x:auto;white-space:pre;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0}
+.tw{overflow-x:auto;max-height:320px;overflow-y:auto}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{text-align:right;padding:6px 10px;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--card);color:var(--muted);font-weight:600}
+th:first-child,td:first-child{text-align:left}
+h2{font-size:1rem;margin:0 0 8px}
+.err{color:#c0392b;font-size:.88rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Annual Emission Calculator</h1>
+<p class="sub">Capacity × PLF × Emission Factor → million tonnes per year, for n years.</p>
+
+<div class="card">
+  <div class="grid">
+    <div><label for="ca">Ca – Capacity (MW)</label><input id="ca" type="number" step="any" value="1000"><div class="hint">Installed capacity</div></div>
+    <div><label for="plf">PLF – Plant Load Factor</label><input id="plf" type="number" step="any" value="0.85"><div class="hint">Fraction (0.85) or % (85)</div></div>
+    <div><label for="ef">EF – Emission Factor (g/kWh)</label><input id="ef" type="number" step="any" value="900"><div class="hint">grams per kWh</div></div>
+    <div><label for="n">n – Years</label><input id="n" type="number" step="1" min="1" value="25"><div class="hint">Duration</div></div>
+  </div>
+  <div id="err" class="err"></div>
+</div>
+
+<div class="card">
+  <h2>Results</h2>
+  <div class="res">
+    <div class="big"><div class="v" id="annual">–</div><div class="l">Million tonnes per year</div></div>
+    <div class="big"><div class="v" id="total">–</div><div class="l" id="totlabel">Total over n years (Mt)</div></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Calculation steps</h2>
+  <div class="formula">(Ca × 24 × 1000 × PLF × EF × 365)
+────────────────────────────── × n
+     (1000 × 1,000,000 × 1000)</div>
+  <div class="formula" id="steps"></div>
+</div>
+
+<div class="card">
+  <h2>Year-by-year</h2>
+  <div class="tw"><table><thead><tr><th>Year</th><th>Annual (Mt)</th><th>Cumulative (Mt)</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+</main>
+
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var fmt=function(x){
+    if(x===0)return "0";
+    var a=Math.abs(x);
+    if(a>=0.001&&a<1e9)return x.toLocaleString(undefined,{maximumFractionDigits:6});
+    return x.toExponential(4);
+  };
+  var sci=function(x){return x.toExponential(4)};
+  function calc(){
+    var ca=parseFloat($("ca").value),plf=parseFloat($("plf").value),
+        ef=parseFloat($("ef").value),n=parseInt($("n").value,10);
+    var err=$("err");err.textContent="";
+    if([ca,plf,ef].some(isNaN)||isNaN(n)||n<1){
+      err.textContent="Enter valid numbers for Ca, PLF, EF and n (n ≥ 1).";
+      $("annual").textContent="–";$("total").textContent="–";$("steps").textContent="";$("rows").innerHTML="";return;
+    }
+    var note="";
+    if(plf>1){plf=plf/100;note="\nNote: PLF > 1 treated as %, used as "+plf;}
+    var kwhDay=ca*24*1000;
+    var kwhYr=kwhDay*plf*365;
+    var grams=kwhYr*ef;
+    var den=1000*1000000*1000;
+    var annual=(ca*24*1000*plf*ef*365)/den;
+    var total=annual*n;
+    $("annual").textContent=fmt(annual);
+    $("total").textContent=fmt(total);
+    $("totlabel").textContent="Total over "+n+" years (Mt)";
+    $("steps").textContent=
+      "Ca × 24 × 1000        = "+sci(kwhDay)+" kWh/day (full load)\n"+
+      "× PLF × 365           = "+sci(kwhYr)+" kWh/year\n"+
+      "× EF                  = "+sci(grams)+" g/year\n"+
+      "÷ (1000×10^6×1000)    = "+fmt(annual)+" Mt/year\n"+
+      "× n ("+n+")             = "+fmt(total)+" Mt"+note;
+    var h="",lim=Math.min(n,200);
+    for(var y=1;y<=lim;y++){
+      h+="<tr><td>"+y+"</td><td>"+fmt(annual)+"</td><td>"+fmt(annual*y)+"</td></tr>";
+    }
+    if(n>lim)h+="<tr><td colspan='3'>… first "+lim+" years shown</td></tr>";
+    $("rows").innerHTML=h;
+  }
+  ["ca","plf","ef","n"].forEach(function(i){$(i).addEventListener("input",calc)});
+  calc();
+})();
+</script>
+</body>
+</html>
